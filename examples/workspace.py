@@ -91,16 +91,26 @@ class Workspace:
         if 'project_id' in params and positive_id(params['project_id']) != self.project_id:
             raise ValueError('Cross-project operation refused')
         if method == 'resume':
-            if set(params) != {'task_id'}:
-                raise ValueError('resume requires only task_id')
+            if 'task_id' not in params or params.keys() - {'task_id', 'summary'}:
+                raise ValueError('resume requires task_id and accepts an optional summary')
+            summary = params.get('summary', False)
+            if type(summary) is not bool:
+                raise ValueError('resume summary must be a JSON boolean')
             task = self.task(params['task_id'])
             task_id = int(task['id'])
-            return {'task': task, 'canonical_task_url': self.task_url(task_id),
-                    'context': self.api.call('getAgentContext', task_id=task_id),
-                    'messages': self.api.call('getAgentMessages', task_id=task_id, limit=100),
-                    'history': self.api.call('getAgentEntries', task_id=task_id, kind='history', limit=100),
-                    'columns': self.api.call('getColumns', project_id=self.project_id),
-                    'swimlanes': self.api.call('getAllSwimlanes', project_id=self.project_id)}
+            response = {
+                'task': task,
+                'canonical_task_url': self.task_url(task_id),
+                'context': self.api.call('getAgentContext', task_id=task_id),
+            }
+            if not summary:
+                response.update(
+                    messages=self.api.call('getAgentMessages', task_id=task_id, limit=100),
+                    history=self.api.call('getAgentEntries', task_id=task_id, kind='history', limit=100),
+                    columns=self.api.call('getColumns', project_id=self.project_id),
+                    swimlanes=self.api.call('getAllSwimlanes', project_id=self.project_id),
+                )
+            return response
         if method in PROJECT_METHODS or method == 'moveTaskPosition':
             params['project_id'] = self.project_id
         task_id = None

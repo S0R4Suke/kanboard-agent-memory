@@ -150,6 +150,42 @@ class WorkspaceSafety(unittest.TestCase):
         self.assertFalse(result['history']['has_more'])
         self.assertFalse(self.api.written)
 
+    def test_summary_returns_only_task_context_and_url(self):
+        result = self.workspace.execute('resume', {'task_id': 2, 'summary': True})
+        calls = self.api.calls[:]
+        self.assertEqual(calls, [
+            ('getProjectById', {'project_id': 7}),
+            ('getTask', {'task_id': 2}),
+            ('getAgentContext', {'task_id': 2}),
+        ])
+        self.api.calls.clear()
+        full = self.workspace.execute('resume', {'task_id': 2})
+        self.assertEqual(set(full), {
+            'task', 'canonical_task_url', 'context', 'messages', 'history', 'columns', 'swimlanes',
+        })
+        self.assertEqual(result, {key: full[key] for key in ('task', 'context', 'canonical_task_url')})
+        self.assertEqual(self.api.calls, calls + [
+            ('getAgentMessages', {'task_id': 2, 'limit': 100}),
+            ('getAgentEntries', {'task_id': 2, 'kind': 'history', 'limit': 100}),
+            ('getColumns', {'project_id': 7}),
+            ('getAllSwimlanes', {'project_id': 7}),
+        ])
+        self.assertEqual(self.workspace.execute('resume', {'task_id': 2, 'summary': False}), full)
+
+    def test_summary_refuses_unvalidated_destinations(self):
+        self.refused('resume', {'task_id': 99, 'summary': True})
+        self.assertEqual([method for method, _ in self.api.calls], ['getProjectById', 'getTask'])
+        self.api.calls.clear()
+        self.api.name = 'Other'
+        self.refused('resume', {'task_id': 2, 'summary': True})
+        self.assertEqual([method for method, _ in self.api.calls], ['getProjectById'])
+
+    def test_resume_rejects_invalid_options(self):
+        for params in ({'summary': True}, {'task_id': 2, 'limit': 1},
+                       *({'task_id': 2, 'summary': value} for value in ('true', 1, None))):
+            with self.subTest(params=params):
+                self.refused('resume', params)
+
     def test_search_is_bound_to_configured_project(self):
         self.workspace.execute('searchTasks', {'query': 'status:all'})
         self.assertEqual(self.api.calls[-1][1]['project_id'], 7)
