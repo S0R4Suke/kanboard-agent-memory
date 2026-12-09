@@ -97,4 +97,53 @@ rejects(fn() => $append('history', array('body' => 'moved'), 'move'), 'task move
 $pdo->exec('UPDATE tasks SET project_id=1 WHERE id=1');
 rejects(fn() => $append('work_log', array('body' => '調査結果 % _ <script>alert(1)</script>'), 'once'), 'deleted task retry rejected even in same project');
 check(!$store->entries(1)['entries'], 'old retry never inserted into reused task');
+// Project-wide retrieval. Runs last so the deletion checks above keep their exact counts.
+$pdo->exec("INSERT INTO tasks VALUES (3,2,'Project two A'), (4,2,'Project two B'), (5,1,'Project one')");
+$taskA = array('id' => 3, 'project_id' => 2, 'title' => 'Project two A');
+$taskB = array('id' => 4, 'project_id' => 2, 'title' => 'Project two B');
+$taskC = array('id' => 5, 'project_id' => 1, 'title' => 'Project one');
+$p1 = $store->append($taskA, 'work_log', array('body' => 'A log'), 'p1', $actor);
+$p2 = $store->append($taskB, 'decision', array('decision' => 'B decision', 'judge' => 'user'), 'p2', $actor);
+$p3 = $store->append($taskA, 'history', array('body' => 'A history'), 'p3', $actor);
+$p4 = $store->append($taskB, 'context', array('status' => 'B context'), 'p4', $actor, 0);
+$p5 = $store->append($taskA, 'work_log', array('body' => 'A log 2'), 'p5', $actor);
+$other = $store->append($taskC, 'work_log', array('body' => 'project one'), 'p6', $actor);
+$stamp = $pdo->prepare('UPDATE agent_memory_entries SET created_at=? WHERE id=?');
+foreach (array(array(1000, $p1), array(2000, $p2), array(3000, $p3), array(4000, $p4), array(5000, $p5), array(3000, $other)) as $pair) {
+    $stamp->execute(array($pair[0], $pair[1]['id']));
+}
+$ids = fn($result) => array_map(fn($e) => $e['id'], $result['entries']);
+$all = $store->projectEntries(2, '', 0, 100);
+check($ids($all) === array($p1['id'], $p2['id'], $p3['id'], $p4['id'], $p5['id']) && !$all['has_more'], 'project entries span tasks in ID order');
+check($all['entries'][0]['data'] === array('body' => 'A log') && $all['entries'][0]['created_at'] === 1000 && !isset($all['entries'][0]['payload']), 'project entries decoded like getAgentEntries');
+check($ids($store->projectEntries(1, '', 0, 100)) === array($other['id']), 'project isolation and deleted task records excluded');
+check($ids($store->projectEntries(2, 'work_log', 0, 100)) === array($p1['id'], $p5['id']), 'kind filter');
+check($ids($store->projectEntries(2, 'context', 0, 100)) === array($p4['id']), 'context kind filter');
+check($ids($store->projectEntries(2, '', 0, 100, 2000, 4000)) === array($p2['id'], $p3['id']), 'created_from inclusive and created_to exclusive');
+check($ids($store->projectEntries(2, '', 0, 100, 4000)) === array($p4['id'], $p5['id']), 'created_from only');
+check($ids($store->projectEntries(2, '', 0, 100, 0, 2000)) === array($p1['id']), 'created_to only');
+check($ids($store->projectEntries(2, 'work_log', 0, 100, 2000, 6000)) === array($p5['id']), 'kind and range combined');
+$seen = array(); $cursor = 0; $pages = 0;
+do {
+    $page = $store->projectEntries(2, '', $cursor, 2);
+    $seen = array_merge($seen, $ids($page));
+    $cursor = $page['next_after_id'];
+    $pages++;
+} while ($page['has_more']);
+check($seen === $ids($all) && $pages === 3, 'project cursor has no gaps or duplicates');
+$empty = $store->projectEntries(2, '', $cursor, 2);
+check(!$empty['entries'] && !$empty['has_more'] && $empty['next_after_id'] === $cursor, 'empty page keeps cursor');
+rejects(fn() => $store->projectEntries(2, '', 0, 101), 'project bounded pages');
+rejects(fn() => $store->projectEntries(2, '', '0'), 'project typed cursor');
+rejects(fn() => $store->projectEntries('2'), 'project typed id');
+rejects(fn() => $store->projectEntries(0), 'project id positive');
+rejects(fn() => $store->projectEntries(2, 'unknown'), 'project unknown kind');
+rejects(fn() => $store->projectEntries(2, '', 0, 50, 3000, 3000), 'empty range rejected');
+rejects(fn() => $store->projectEntries(2, '', 0, 50, 4000, 3000), 'reversed range rejected');
+rejects(fn() => $store->projectEntries(2, '', 0, 50, -1), 'negative created_from rejected');
+$pdo->exec('UPDATE tasks SET project_id=1 WHERE id=3');
+check($ids($store->projectEntries(2, '', 0, 100)) === array($p2['id'], $p4['id']), 'moved task leaves old project');
+check($ids($store->projectEntries(1, '', 0, 100)) === array($p1['id'], $p3['id'], $p5['id'], $other['id']), 'moved task records follow current project');
+$pdo->exec('DELETE FROM tasks WHERE id=4');
+check(!$store->projectEntries(2, '', 0, 100)['entries'], 'deleted task records not returned');
 echo "PASS: $checks persistence checks\n";
