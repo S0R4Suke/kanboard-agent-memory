@@ -324,6 +324,41 @@ final class Store
         return array('entries' => array_map(array($this, 'decode'), $rows), 'has_more' => $hasMore, 'next_after_id' => $rows ? (int) end($rows)['id'] : $afterId);
     }
 
+    /** Archive rows of tasks currently in the project; detached rows of deleted tasks are excluded. */
+    public function projectEntries($projectId, $kind = '', $afterId = 0, $limit = 50, $createdFrom = 0, $createdTo = 0)
+    {
+        self::integer($projectId, 'project_id', 1);
+        self::integer($afterId, 'after_id');
+        self::integer($limit, 'limit', 1, 100);
+        self::integer($createdFrom, 'created_from');
+        self::integer($createdTo, 'created_to');
+        if (!in_array($kind, array('', 'work_log', 'decision', 'history', 'context'), true)) {
+            throw new InvalidArgumentException('Unknown kind');
+        }
+        if ($createdFrom > 0 && $createdTo > 0 && $createdFrom >= $createdTo) {
+            throw new InvalidArgumentException('created_from must be earlier than created_to');
+        }
+        $sql = 'SELECT e.* FROM agent_memory_entries e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=? AND e.id>?';
+        $params = array($projectId, $afterId);
+        if ($kind !== '') {
+            $sql .= ' AND e.kind=?';
+            $params[] = $kind;
+        }
+        if ($createdFrom > 0) {
+            $sql .= ' AND e.created_at>=?';
+            $params[] = $createdFrom;
+        }
+        if ($createdTo > 0) {
+            $sql .= ' AND e.created_at<?';
+            $params[] = $createdTo;
+        }
+        $sql .= ' ORDER BY e.id ASC LIMIT '.($limit + 1);
+        $rows = $this->query($sql, $params)->fetchAll(PDO::FETCH_ASSOC);
+        $hasMore = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        return array('entries' => array_map(array($this, 'decode'), $rows), 'has_more' => $hasMore, 'next_after_id' => $rows ? (int) end($rows)['id'] : $afterId);
+    }
+
     private function decode(array $row)
     {
         foreach (array('id', 'task_id', 'original_task_id', 'project_id', 'created_at', 'recorder_id', 'message_id', 'revision', 'updated_at', 'deleted_at') as $key) {

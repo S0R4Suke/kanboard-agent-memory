@@ -45,13 +45,49 @@
 
 引数: `task_id`（必須）、`kind`（省略時は全種、`context`も指定可能）、`after_id`（既定0）、`limit`（1〜100、既定50）、`query`（任意、500バイト以内）。
 
-記録IDの昇順で返します。`query` はJSON本文のリテラル部分一致。日本語検索に対応し、ASCII英字のみ大文字小文字を無視します。全文検索エンジンや複数タスク横断検索はありません。
+記録IDの昇順で返します。`query` はJSON本文のリテラル部分一致。日本語検索に対応し、ASCII英字のみ大文字小文字を無視します。全文検索エンジンはなく、キーワード検索は1タスク単位です。プロジェクト単位の取得は `getAgentProjectEntries` を使います。
 
 ```json
 {"entries":[],"has_more":false,"next_after_id":0}
 ```
 
 `has_more=true` の間、返された `next_after_id` を次の `after_id` に指定します。同時に新しい記録が追加されても、既存記録のページ境界は変わりません。
+
+## getAgentProjectEntries
+
+プロジェクト内のタスクをまたいで、`getAgentEntries` と同じ原文アーカイブを取り出します。編集前の原文や削除したメッセージの原文も含みます。プロジェクトを閲覧できる人なら1タスクずつでも同じものを読めますが、まとめて取り出せる点に注意してください。
+
+引数: `project_id`（必須、正の整数）、`kind`（省略時は全種。`work_log`/`decision`/`history`/`context`）、`after_id`（既定0）、`limit`（1〜100、既定50）、`created_from`（既定0）、`created_to`（既定0）。数値文字列は不可です。
+
+| 引数 | 内容 |
+| --- | --- |
+| created_from | 記録日時（`created_at`、Unix秒）がこの値以上の記録。0は指定なし |
+| created_to | 記録日時がこの値未満の記録。0は指定なし。両方を指定するときは `created_from` より大きい値 |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"getAgentProjectEntries","params":{"project_id":1,"kind":"decision","created_from":1792800000,"created_to":1792886400,"limit":100}}
+```
+
+記録IDの昇順で返します。返り値の形とページング（`has_more` / `next_after_id`）は `getAgentEntries` と同じです。権限は標準 `getProjectById` と同じで、閲覧者以上のプロジェクトだけ取得できます。
+
+- 返すのは、今そのプロジェクトに属しているタスクの記録だけです。別のプロジェクトへ移したタスクの記録は、移した先で返ります。
+- 削除済みタスクの記録は返しません。
+- 各記録の `project_id` と `task_title` は記録したときの値です。今のタイトルは標準 `getTask` で確認してください。
+- `query`（キーワード検索）はありません。日付はUnix秒で指定し、JSTなどからの換算は呼び出し側で行います。
+
+## getAgentParents
+
+引数は `task_id` のみ。標準のタスクリンク「is a child of」をたどり、指定したタスクの親タスクと、そのコンテキストを返します。
+
+```json
+{"parents":[{"task_id":10,"title":"親タスク","project_id":1,"project_name":"業務","context":{"revision":3,"context":{"status":"子タスクへ分割済み"},"updated_at":1792886400,"entry_id":120}}]}
+```
+
+- 指定したタスクを閲覧できない場合は拒否します。閲覧できない親タスクは、エラーにせず結果から除きます。
+- 親は1段だけたどります。祖父母以上と、親から子の一覧（is a parent of）、relates to などほかのリンクは対象外です。
+- `context` は `getAgentContext` と同じ形です。親が未作成なら `revision=0` です。
+- 親の作業ログ・判断・詳細履歴は、返った `task_id` で `getAgentEntries` / `getAgentMessages` を呼んで取得します。
+- 親子の判定はリンク名「is a child of」の文字列によります。管理者がリンク名を変更・削除すると、エラーにならずに空の `parents` が返ります。
 
 ## getAgentMessages
 

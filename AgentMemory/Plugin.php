@@ -49,6 +49,13 @@ class Plugin extends Base
             $service->authorize($task_id);
             return $service->store()->changes($task_id, $entry_id, $after_id, $limit);
         });
+        $handler->withCallback('getAgentProjectEntries', function ($project_id, $kind = '', $after_id = 0, $limit = 50, $created_from = 0, $created_to = 0) use ($service) {
+            $service->authorizeProject($project_id);
+            return $service->store()->projectEntries($project_id, $kind, $after_id, $limit, $created_from, $created_to);
+        });
+        $handler->withCallback('getAgentParents', function ($task_id) use ($service) {
+            return $service->parents($task_id);
+        });
         $this->projectAccessMap->add('MemoryController', array('save', 'edit', 'confirmDelete', 'delete'), Role::PROJECT_MEMBER);
         $this->projectAccessMap->add('MemoryController', array('changes'), Role::PROJECT_VIEWER);
         $this->template->hook->attachCallable('template:task:show:before-subtasks', 'AgentMemory:task/memory', function () use ($service) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Project-wide record retrieval across tasks with kind and creation-time filters (getAgentProjectEntries).
+- Parent task memory lookup through standard "is a child of" links (getAgentParents).
+- README states that the plugin is not loaded on Kanboard earlier than 1.2.55.
+
 ## 0.1.0-rc.1 — Evaluation prerelease
 
 - Task work logs, human decisions and decision timestamps.
